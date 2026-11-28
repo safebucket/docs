@@ -57,8 +57,8 @@ events:
 
 :::info[Bucket events]
 
-The `bucket_events` queue receives events emitted by the
-storage provider (uploads, deletions). Only dedicated storage providers (RustFS,
-MinIO, AWS S3, GCP, Azure, Generic S3) emit these events. The queue name is still
-required in configuration regardless of the storage provider used.
+The `bucket_events` queue receives upload events emitted by the storage
+provider. Only dedicated storage providers (RustFS, MinIO, AWS S3, GCP, Azure)
+emit these events; Generic S3 does not. The queue name is still required in
+configuration regardless of the storage provider used.
 :::

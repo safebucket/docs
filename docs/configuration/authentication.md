@@ -92,6 +92,14 @@ AUTH__PROVIDERS__MYPROVIDER__TYPE=oidc
 AUTH__PROVIDERS__MYPROVIDER__OIDC__CLIENT_ID=your-client-id
 AUTH__PROVIDERS__MYPROVIDER__OIDC__CLIENT_SECRET=your-client-secret
 AUTH__PROVIDERS__MYPROVIDER__OIDC__ISSUER=https://provider-issuer-url
+
+# Optional: scopes, groups claim and admin role mapping
+AUTH__PROVIDERS__MYPROVIDER__OIDC__SCOPES=openid,profile,email,groups
+AUTH__PROVIDERS__MYPROVIDER__OIDC__GROUPS_CLAIM=groups
+AUTH__PROVIDERS__MYPROVIDER__OIDC__ADMIN_GROUPS=safebucket-admins
+
+# Optional: email domains allowed to sign in (any domain when unset)
+AUTH__PROVIDERS__MYPROVIDER__DOMAINS=company.com,partner.org
 ```
 
 #### YAML Configuration
@@ -102,15 +110,45 @@ auth:
     provider_name:
       type: oidc
       name: Display Name
+      domains:
+        - company.com
+        - partner.org
       oidc:
         client_id: your-client-id
         client_secret: your-client-secret
         issuer: https://provider-issuer-url
+        scopes:
+          - openid
+          - profile
+          - email
+          - groups
+        groups_claim: groups
+        admin_groups:
+          - safebucket-admins
       sharing:
         allowed: true
         domains:
           - yourdomain.com
 ```
+
+### OIDC Settings
+
+| Setting         | Description                                                                         | Default                    |
+| --------------- | ----------------------------------------------------------------------------------- | -------------------------- |
+| `client_id`     | OAuth2 client ID                                                                    | -                          |
+| `client_secret` | OAuth2 client secret                                                                | -                          |
+| `issuer`        | Issuer URL, used to discover the provider endpoints                                 | -                          |
+| `scopes`        | OAuth2 scopes requested at login. Must include `openid` or startup fails            | `[openid, profile, email]` |
+| `groups_claim`  | Claim holding the user's groups, used for [admin role mapping](#admin-role-mapping) | `groups`                   |
+| `admin_groups`  | Groups granting the Admin role. When unset, roles are not synced                    | -                          |
+
+:::info[List values]
+`scopes`, `admin_groups`, `domains`, and `sharing.domains` accept a YAML list
+or a comma-separated environment variable. Spaces inside values are preserved
+(e.g., `Safebucket Admins,Ops` is parsed as two groups). If a value contains a
+comma, define it in YAML instead. See
+[List Values](./environment-variables#list-values) for details.
+:::
 
 ### Sharing Restrictions
 
@@ -139,6 +177,56 @@ auth:
           - company.com
           - partner.org
 ```
+
+### Admin Role Mapping
+
+Set `admin_groups` on an OIDC provider to assign the Admin role based on your
+identity provider's groups:
+
+```yaml
+auth:
+  providers:
+    okta:
+      type: oidc
+      name: Okta
+      oidc:
+        client_id: your-okta-client-id
+        client_secret: your-okta-secret
+        issuer: https://your-domain.okta.com
+        scopes:
+          - openid
+          - profile
+          - email
+          - groups
+        groups_claim: groups
+        admin_groups:
+          - safebucket-admins
+```
+
+Roles are synced on every login:
+
+- Users in at least one group from `admin_groups` become **Admin**.
+- Users outside those groups become **User**. Former admins are demoted and
+  all of their active sessions are revoked.
+- **Guest** users are left untouched.
+- Every role change is recorded in the activity log.
+
+Safebucket checks the groups claim in the ID token first, then falls back to
+the userinfo response (single string or list of strings). Some providers only
+return groups when a dedicated scope is requested (for example, adding `groups`
+to `scopes` in Okta).
+
+:::warning[Missing groups claim]
+If the groups claim is missing or malformed, Safebucket treats it as empty,
+which demotes existing admins and logs them out. Verify that your provider
+includes the claim before enabling `admin_groups`.
+:::
+
+### Profile Synchronization
+
+At each OIDC login, Safebucket updates the user's first and last name from the
+`given_name` and `family_name` claims of the userinfo response. When both are
+empty, the `name` claim is used as the first name.
 
 ## Provider Examples
 
@@ -273,6 +361,28 @@ AUTH__PROVIDERS__OKTA__OIDC__CLIENT_SECRET=your-okta-secret
 AUTH__PROVIDERS__OKTA__OIDC__ISSUER=https://your-domain.okta.com
 ```
 
+### Microsoft Entra ID
+
+Callback URL: `https://yourdomain.com/api/v1/auth/providers/entra/callback`
+
+```bash
+AUTH__PROVIDERS__KEYS=entra
+AUTH__PROVIDERS__ENTRA__NAME=Entra ID
+AUTH__PROVIDERS__ENTRA__TYPE=oidc
+AUTH__PROVIDERS__ENTRA__OIDC__CLIENT_ID=your-application-id
+AUTH__PROVIDERS__ENTRA__OIDC__CLIENT_SECRET=your-client-secret
+AUTH__PROVIDERS__ENTRA__OIDC__ISSUER=https://login.microsoftonline.com/your-tenant-id/v2.0
+
+# Optional: grant the Admin role to members of an Entra group
+AUTH__PROVIDERS__ENTRA__OIDC__ADMIN_GROUPS=your-group-object-id
+```
+
+:::info
+Entra ID sends group object IDs, not group names, in the `groups` claim. Add
+the groups claim in the app registration's token configuration, and use the
+group object IDs in `admin_groups`.
+:::
+
 ## Multiple Providers
 
 ```bash
@@ -377,5 +487,7 @@ Like other providers, LDAP supports per-provider [MFA enforcement](./mfa) via
 ### Role Assignment
 
 - **Local Users**: Assigned "User" role by default
-- **OIDC Users**: Assigned "User" role by default
+- **OIDC Users**: Assigned "User" role by default, or "Admin" when they belong
+  to one of the provider's `admin_groups` (see
+  [Admin Role Mapping](#admin-role-mapping))
 - **Admin User**: Assigned "Admin" role automatically

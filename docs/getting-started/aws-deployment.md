@@ -107,7 +107,7 @@ terraform output s3_bucket_name
 
 - **Bucket**: Primary object storage with AES256 server-side encryption
 - **Security**: Public access blocked, CORS configured for web application
-- **Events**: Automatic notifications to SQS for object create/delete operations
+- **Events**: Automatic notifications to SQS for object create operations
 - **Network**: Private access through application IAM role
 
 ### RDS PostgreSQL Database
@@ -130,7 +130,7 @@ terraform output s3_bucket_name
 
 ### Message Queues
 
-- **S3 Events Queue**: Processes S3 object create/delete events
+- **S3 Events Queue**: Processes S3 object create events
 - **Notifications Queue**: General application notifications
 - **Configuration**: 14-day message retention, long polling enabled
 - **Security**: Resource-specific access policies

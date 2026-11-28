@@ -13,9 +13,11 @@ tested S3-compatible provider via the Generic S3 type, though with less
 efficient.
 
 :::tip[Dedicated providers]
-Dedicated providers receive real-time event
-notifications for uploads, deletions and enabling efficient trash management via
-lifecycle policies. Prefer a dedicated provider when one is available.
+Dedicated providers emit real-time storage notifications, so single-part
+uploads finish without an extra confirmation request from the browser. Multipart
+uploads (as well as all uploads using Generic S3 or the `memory` event provider)
+are confirmed by the browser once the transfer completes. Prefer a dedicated
+provider when one is available.
 :::
 
 ## Dedicated Providers

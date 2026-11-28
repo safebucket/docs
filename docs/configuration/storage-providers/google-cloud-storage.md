@@ -14,8 +14,14 @@ storage with strong consistency and integration with other GCP services.
 
 Create a service account with these roles:
 
-- `Storage Admin` (or custom role with storage.objects.\*)
+- `Storage Admin` (or a custom role with `storage.objects.*`,
+  `storage.buckets.get`, and `storage.buckets.update`)
 - `Pub/Sub Editor` (for event notifications)
+
+`storage.buckets.get` and `storage.buckets.update` are needed so Safebucket can
+ensure a 1-day abort-incomplete-multipart-upload lifecycle rule exists on the
+bucket at startup (existing rules are preserved, and startup fails if this step
+is denied). Any `trash/` lifecycle rule from an older version can be removed.
 
 ## Configuration
 
@@ -87,6 +93,7 @@ events:
       "x-goog-content-length-range",
       "x-goog-meta-bucket-id",
       "x-goog-meta-file-id",
+      "x-goog-meta-version-id",
       "x-goog-meta-user-id",
       "x-goog-meta-share-id",
       "ETag"
@@ -95,6 +102,12 @@ events:
   }
 ]
 ```
+
+:::warning[Upgrading from v0.8.x]
+Uploads now send the `x-goog-meta-version-id` header. Add it to
+`responseHeader` on existing buckets, or browser uploads will fail CORS
+preflight.
+:::
 
 Apply it to the bucket:
 
@@ -133,8 +146,12 @@ size; both are sent by the browser and must be allowed.
 
    ```bash
    gsutil notification create -t safebucket-bucket-events \
-     -f json gs://safebucket-gcp
+     -f json -e OBJECT_FINALIZE gs://safebucket-gcp
    ```
+
+   Only `OBJECT_FINALIZE` events are used. Delete events from older
+   configurations are ignored and can be dropped by recreating the
+   notification with `-e OBJECT_FINALIZE`.
 
 3. **Create Service Account and Download Key**:
 

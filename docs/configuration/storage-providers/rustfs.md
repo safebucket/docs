@@ -78,3 +78,9 @@ Event notifications enable features like:
 
 See the [Environment Variables](../environment-variables#events-configuration)
 documentation for complete events configuration.
+
+## Incomplete Multipart Uploads
+
+RustFS does not support bucket lifecycle rules for aborting incomplete
+multipart uploads, so Safebucket cleans up stale uploads through its
+background garbage collector instead.

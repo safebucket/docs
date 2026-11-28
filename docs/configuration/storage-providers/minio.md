@@ -74,3 +74,9 @@ EVENTS__QUEUES__BUCKET_EVENTS__NAME=safebucket-bucket-events
 
 See the [Environment Variables](../environment-variables#events-configuration)
 documentation for complete events configuration.
+
+## Incomplete Multipart Uploads
+
+MinIO does not support aborting incomplete multipart uploads via bucket
+lifecycle rules. Safebucket's background garbage collector cleans up stale
+multipart uploads automatically instead.

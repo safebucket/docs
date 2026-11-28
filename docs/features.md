@@ -17,6 +17,7 @@ straight from the storage backend.
 - Configurable upload size limit (no hard limit)
 - Time-limited presigned URLs for uploads and downloads
 - File and folder renaming
+- Uploading a file with an existing name creates a new version
 
 ![Bucket list view](./../static/features/bucket_list_view.png)
 
@@ -38,6 +39,28 @@ archive, assembled in the browser.
 - Selected items are bundled client-side into one timestamped ZIP
 - Download progress with partial-failure reporting
 - Up to 100 files or 1 GB per archive
+
+### File Versions
+
+Files keep a history of previous versions. Uploading a file with the same name
+in the same folder adds a new version and sets it as current.
+
+- Version history with version number, date, size, and uploader
+- Download any previous version
+- Restore a previous version as the current file
+- Delete versions you no longer need
+- Configurable version limit per file (default: 5), with older versions pruned
+  automatically via `APP__MAX_FILE_VERSIONS` in
+  [Environment Variables](./configuration/environment-variables)
+
+### File Comments
+
+Discuss files with other bucket members directly inside the application.
+
+- Comment from the file preview or the comments panel
+- Authors can edit and delete their own comments
+- Bucket owners and platform admins can delete any comment
+- Comment creation, edits, and deletions are logged in the activity trail
 
 ### Quick Share & Reverse Share
 
@@ -91,7 +114,8 @@ Redirect downloads are controlled by the `APP__ALLOW_REDIRECT_DOWNLOAD` setting
 Optional per-file expiration dates set at upload time.
 
 - Expired files return HTTP 403 on download and update attempts
-- Background worker removes expired files from storage and database
+- Background worker removes expired files, including all of their versions,
+  from storage and database
 - Expiration events logged in the activity trail
 
 ![Upload dialog with file expiration date](./../static/features/file_expiration.png)
@@ -103,7 +127,8 @@ Soft-delete with configurable retention and automatic cleanup.
 - Files and folders moved to trash on deletion
 - Restore from trash before the retention period expires
 - Configurable retention period (default: 7 days)
-- Automatic purge after expiration
+- Automatic purge by a background worker after expiration
+- Permanently deleting a file removes all of its versions
 
 ![Trash view with restore option](./../static/features/trash.png)
 
@@ -123,9 +148,12 @@ Access control operates at two levels.
 
 **Bucket roles** define what a member can do within a specific bucket:
 
-- **Owner**: Full bucket management and member administration
-- **Contributor**: Upload, download, rename, and delete files and folders
-- **Viewer**: Read-only access
+- **Owner**: Full bucket management, member administration, and comment
+  moderation
+- **Contributor**: Upload, download, rename, and delete files and folders;
+  restore or delete file versions
+- **Viewer**: Browse and download files (including previous versions) and
+  comment on files
 
 All file access is bucket-scoped. Permissions are enforced at API middleware
 level on every request.
@@ -134,7 +162,9 @@ level on every request.
 
 Real-time activity logging for all user actions.
 
-- Logins, uploads, downloads, deletions, member changes tracked
+- Tracks logins, uploads, downloads, deletions, and member changes
+- Tracks file version actions, comments, and role updates from identity provider
+  groups
 - Searchable audit logs indexed by action, user, and object type
 - Date-range filtering with paginated results
 - Admins can filter system-wide activity by action and object type
@@ -173,6 +203,9 @@ Manage your bucket share links.
 
 Manage the bucket settings.
 
+- Edit the bucket name and an optional description (up to 1000 characters, also
+  settable when creating the bucket)
+
 ![Bucket settings](./../static/features/bucket_settings.png)
 
 ## Authentication
@@ -187,6 +220,9 @@ authentication for external users.
 - Local authentication for external users
 - Multiple identity providers at the same time
 - Domain-based restrictions per provider
+- [Admin role mapping](./configuration/authentication#admin-role-mapping) from
+  identity provider groups
+- First and last name synced from the identity provider at each login
 - Password reset with challenge-based verification
 
 [Configure authentication](./configuration/authentication)
@@ -206,11 +242,11 @@ MFA across all authentication providers.
 Admin users have access to a dedicated dashboard with four views:
 
 - **Dashboard**: Platform statistics including total users, buckets, files,
-  folders, and storage used
+  folders, and storage used (all file versions included)
 - **Activity**: System-wide activity log
-- **Users**: Full user list with roles and account status
+- **Users**: Full user list with roles, account status, and MFA status
 - **Buckets**: All buckets across the platform with member counts and storage
-  usage
+  usage (all file versions included)
 
 ![Admin activity view](./../static/features/admin_activity.png)
 
@@ -219,7 +255,7 @@ Admin users have access to a dedicated dashboard with four views:
 - Multiple color themes: Default, Darkmatter, Quantum Rose, Ocean Breeze,
   Elegant Luxury, Neo Brutalism
 - Light and dark mode with system preference detection
-- Language selection (English, French)
+- Language selection (English, French, German)
 - Configurable timezone for activity and statistics display
 
 ![Preferences page](./../static/features/preferences.png)
