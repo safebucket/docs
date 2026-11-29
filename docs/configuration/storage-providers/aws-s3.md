@@ -24,7 +24,9 @@ Create an IAM policy with these permissions:
         "s3:GetObject",
         "s3:PutObject",
         "s3:DeleteObject",
-        "s3:ListBucket"
+        "s3:ListBucket",
+        "s3:GetBucketLifecycleConfiguration",
+        "s3:PutBucketLifecycleConfiguration"
       ],
       "Resource": [
         "arn:aws:s3:::your-safebucket/*",
@@ -43,6 +45,14 @@ Create an IAM policy with these permissions:
   ]
 }
 ```
+
+:::info[Lifecycle permissions]
+On startup, Safebucket adds a lifecycle rule to abort incomplete multipart
+uploads after 1 day while preserving any existing rules. Startup fails without
+`s3:GetBucketLifecycleConfiguration` and `s3:PutBucketLifecycleConfiguration`.
+If you are upgrading from an older version, the `safebucket-trash-retention`
+rule on `trash/` is no longer used and can be deleted.
+:::
 
 ## Configuration
 
@@ -111,9 +121,9 @@ events:
 
 2. **Configure S3 Event Notifications**:
    - Go to S3 Console → Your Bucket → Properties → Event Notifications
-   - Create notification for "All object create events" and "All object delete
-     events"
-   - Set destination to your SQS queue
+   - Create a notification for "All object create events" (delete events are
+     ignored and no longer needed)
+   - Set the destination to your SQS queue
 
 3. **Update Queue Policy** to allow S3 to send messages:
 

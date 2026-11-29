@@ -39,27 +39,67 @@ variables, which map to nested configuration:
 This hierarchical approach makes configuration organization clear and
 consistent.
 
+### List Values
+
+In an environment variable, separate list entries with commas. Spaces around
+each entry are ignored:
+
+```bash
+APP__ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com
+```
+
+In the configuration file, use a YAML list:
+
+```yaml
+app:
+  allowed_origins:
+    - https://app.example.com
+    - https://admin.example.com
+```
+
+The following variables accept a list:
+
+- `APP__ALLOWED_ORIGINS`
+- `APP__TRUSTED_PROXIES`
+- `CACHE__REDIS__HOSTS`
+- `CACHE__VALKEY__HOSTS`
+- `AUTH__PROVIDERS__MYPROVIDER__DOMAINS`
+- `AUTH__PROVIDERS__MYPROVIDER__SHARING__DOMAINS`
+- `AUTH__PROVIDERS__MYPROVIDER__OIDC__SCOPES`
+- `AUTH__PROVIDERS__MYPROVIDER__OIDC__ADMIN_GROUPS`
+
+Setting a list via an environment variable replaces the YAML list completely
+rather than merging with it. If an entry contains a comma, configure it in YAML.
+
+:::warning[Empty values]
+Remove the environment variable to leave a list unset. An empty value is parsed
+as a single blank entry, so `AUTH__PROVIDERS__MYPROVIDER__DOMAINS=` rejects all
+email domains and `AUTH__PROVIDERS__MYPROVIDER__OIDC__ADMIN_GROUPS=` fails
+startup validation.
+:::
+
 ## Application Settings
 
 ### Basic Application Configuration
 
-| Variable                                   | Description                                             | Default               | Required | Valid Values                                       |
-| ------------------------------------------ | ------------------------------------------------------- | --------------------- | -------- | -------------------------------------------------- |
-| `APP__LOG_LEVEL`                           | Logging level for the application                       | `info`                | ❌       | `debug`, `info`, `warn`, `error`, `fatal`, `panic` |
-| `APP__PROFILE`                             | Application profile controlling which components run    | `default`             | ❌       | `default`, `api`, `worker`                         |
-| `APP__API_URL`                             | API base URL                                            | -                     | ✅       | -                                                  |
-| `APP__WEB_URL`                             | Frontend web URL                                        | -                     | ✅       | -                                                  |
-| `APP__PORT`                                | Server port (80-65535)                                  | `8080`                | ❌       | `80-65535`                                         |
-| `APP__TOKEN_SECRET`                        | Token signing secret                                    | -                     | ✅       | -                                                  |
-| `APP__ADMIN_EMAIL`                         | Admin user email                                        | -                     | ✅       | Valid email                                        |
-| `APP__ADMIN_PASSWORD`                      | Admin user password                                     | -                     | ✅       | -                                                  |
-| `APP__TRASH_RETENTION_DAYS`                | Days to retain files in trash before automatic deletion | `7`                   | ❌       | `1-365`                                            |
-| `APP__MAX_UPLOAD_SIZE`                     | Maximum file upload size in bytes                       | `53687091200` (50 GB) | ❌       | `≥ 1`                                              |
-| `APP__AUTHENTICATED_REQUESTS_PER_MINUTE`   | Rate limit for authenticated requests (per user)        | `200`                 | ❌       | `≥ 1`                                              |
-| `APP__UNAUTHENTICATED_REQUESTS_PER_MINUTE` | Rate limit for unauthenticated requests (per IP)        | `20`                  | ❌       | `≥ 1`                                              |
-| `APP__ALLOW_REDIRECT_DOWNLOAD`             | Redirect share links to a presigned download URL        | `true`                | ❌       | `true`, `false`                                    |
-| `APP__ALLOW_CUSTOM_SHARE_IDS`              | Allow users to pick a custom ID for share links         | `true`                | ❌       | `true`, `false`                                    |
-| `APP__REQUEST_TIMEOUT_SECONDS`             | Maximum duration of an API request in seconds           | `5`                   | ❌       | `1-120`                                            |
+| Variable                                   | Description                                                                             | Default               | Required | Valid Values                                       |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------- | -------- | -------------------------------------------------- |
+| `APP__LOG_LEVEL`                           | Logging level for the application                                                       | `info`                | ❌       | `debug`, `info`, `warn`, `error`, `fatal`, `panic` |
+| `APP__PROFILE`                             | Application profile controlling which components run                                    | `default`             | ❌       | `default`, `api`, `worker`                         |
+| `APP__API_URL`                             | API base URL                                                                            | -                     | ✅       | -                                                  |
+| `APP__WEB_URL`                             | Frontend web URL                                                                        | -                     | ✅       | -                                                  |
+| `APP__PORT`                                | Server port (80-65535)                                                                  | `8080`                | ❌       | `80-65535`                                         |
+| `APP__TOKEN_SECRET`                        | Token signing secret                                                                    | -                     | ✅       | -                                                  |
+| `APP__ADMIN_EMAIL`                         | Admin user email                                                                        | -                     | ✅       | Valid email                                        |
+| `APP__ADMIN_PASSWORD`                      | Admin user password                                                                     | -                     | ✅       | -                                                  |
+| `APP__TRASH_RETENTION_DAYS`                | Days to retain files in trash before automatic deletion                                 | `7`                   | ❌       | `1-365`                                            |
+| `APP__MAX_FILE_VERSIONS`                   | Maximum versions kept per file, including current (older ones are pruned automatically) | `5`                   | ❌       | `1-100`                                            |
+| `APP__MAX_UPLOAD_SIZE`                     | Maximum file upload size in bytes                                                       | `53687091200` (50 GB) | ❌       | `≥ 1`                                              |
+| `APP__AUTHENTICATED_REQUESTS_PER_MINUTE`   | Rate limit for authenticated requests (per user)                                        | `200`                 | ❌       | `≥ 1`                                              |
+| `APP__UNAUTHENTICATED_REQUESTS_PER_MINUTE` | Rate limit for unauthenticated requests (per IP)                                        | `20`                  | ❌       | `≥ 1`                                              |
+| `APP__ALLOW_REDIRECT_DOWNLOAD`             | Redirect share links to a presigned download URL                                        | `true`                | ❌       | `true`, `false`                                    |
+| `APP__ALLOW_CUSTOM_SHARE_IDS`              | Allow users to pick a custom ID for share links                                         | `true`                | ❌       | `true`, `false`                                    |
+| `APP__REQUEST_TIMEOUT_SECONDS`             | Maximum duration of an API request in seconds                                           | `5`                   | ❌       | `1-120`                                            |
 
 ### Custom Share Links
 
@@ -76,13 +116,22 @@ custom links keep working.
 
 The `APP__PROFILE` setting controls which components are started:
 
-| Profile   | HTTP Server | Workers                              |
-| --------- | ----------- | ------------------------------------ |
-| `default` | ✅          | All workers enabled                  |
-| `api`     | ✅          | All workers disabled                 |
-| `worker`  | ❌          | All workers enabled (singleton mode) |
+| Profile   | HTTP Server | Workers                                                                 |
+| --------- | ----------- | ----------------------------------------------------------------------- |
+| `default` | ✅          | All workers enabled                                                     |
+| `api`     | ✅          | All workers disabled                                                    |
+| `worker`  | ❌          | All workers enabled (outbox on every replica; others in singleton mode) |
 
-Workers are background processes that handle asynchronous tasks independently of the HTTP server: processing object deletions, handling bucket events, cleaning up trash, and running garbage collection (stale uploads, expired files/shares/sessions).
+Workers handle background tasks independently of the HTTP server: deleting
+objects, processing bucket events, purging trash, cleaning up expired or stale
+data (incomplete uploads, old file versions, expired files, shares, and
+sessions), and dispatching queued events and activity logs from the outbox.
+
+The outbox worker runs on every `worker` replica to publish events and activity
+entries written by the API, while all other workers run as a single active
+instance across replicas. When running the `api` profile, make sure at least
+one `worker` instance is active or email notifications and activity logs will
+not be delivered.
 
 Use `api` and `worker` profiles to run the HTTP server and background workers as separate processes (e.g., in a horizontally scaled deployment).
 
@@ -109,8 +158,16 @@ APP__TOKEN_SECRET=your-256-bit-secret
 APP__ADMIN_EMAIL=admin@safebucket.io
 APP__ADMIN_PASSWORD=ChangeMePlease
 APP__ALLOWED_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
-APP__TRUSTED_PROXIES=127.0.0.1,::1
+APP__TRUSTED_PROXIES=127.0.0.1/32,::1/128
 ```
+
+`APP__TRUSTED_PROXIES` only accepts CIDR notation. For a single address, use
+`/32` (IPv4) or `/128` (IPv6). A bare IP fails validation at startup.
+
+:::warning[Wildcard origin]
+A `*` entry in `APP__ALLOWED_ORIGINS`, even next to other origins, allows every
+origin and turns off the CSRF origin check. Do not use it in production.
+:::
 
 ### Static Files
 
@@ -267,7 +324,7 @@ APP__TOKEN_SECRET=6n5o+dFncio8gQA4jt7pUJrJz92WrqD25zXAa8ashxA
 APP__ADMIN_EMAIL=admin@safebucket.io
 APP__ADMIN_PASSWORD=ChangeMePlease
 APP__ALLOWED_ORIGINS=http://localhost:8080,http://127.0.0.1:8080
-APP__TRUSTED_PROXIES=127.0.0.1,::1
+APP__TRUSTED_PROXIES=127.0.0.1/32,::1/128
 APP__TRASH_RETENTION_DAYS=7
 APP__STATIC_FILES__ENABLED=true
 
@@ -325,7 +382,7 @@ AUTH__PROVIDERS__LOCAL__TYPE=local
 # AUTH__PROVIDERS__AUTHELIA__OIDC__CLIENT_ID=your-client-id
 # AUTH__PROVIDERS__AUTHELIA__OIDC__CLIENT_SECRET=your-client-secret
 # AUTH__PROVIDERS__AUTHELIA__OIDC__ISSUER=https://auth.local
-# AUTH__PROVIDERS__AUTHELIA__OIDC__SHARING__ENABLED=true
+# AUTH__PROVIDERS__AUTHELIA__SHARING__ALLOWED=true
 
 ```
 

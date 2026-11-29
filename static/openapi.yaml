@@ -55,6 +55,10 @@ tags:
     description: Bucket membership and invitations
   - name: Bucket Files
     description: File upload/download/trash lifecycle within a bucket
+  - name: File Versions
+    description: Version history of a file (list, download, restore, delete) and upload confirmation
+  - name: File Comments
+    description: Comments on a file, visible to every member of the bucket
   - name: Bucket Folders
     description: Folder create/rename/trash lifecycle within a bucket
   - name: Bucket Shares
@@ -504,7 +508,7 @@ paths:
           description: All users
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PageUser' }
+              schema: { $ref: '#/components/schemas/PageUserListItem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
     post:
@@ -967,8 +971,10 @@ paths:
     patch:
       tags: [Buckets]
       operationId: updateBucket
-      summary: Rename a bucket
-      description: Requires owner role on this bucket.
+      summary: Update a bucket's name and description
+      description: >
+        Requires owner role on this bucket. `name` is required. `description`
+        is optional and left unchanged when omitted.
       parameters:
         - $ref: '#/components/parameters/BucketIdParam'
       requestBody:
@@ -978,7 +984,7 @@ paths:
             schema: { $ref: '#/components/schemas/BucketCreateUpdateBody' }
       responses:
         '204':
-          description: Bucket renamed
+          description: Bucket updated
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '500':
@@ -1127,11 +1133,14 @@ paths:
       operationId: uploadFile
       summary: Start a file upload
       description: >
-        Requires contributor role or above on this bucket. Creates a `File`
-        record in `uploading` status and returns a presigned POST policy for
-        the client to upload directly to storage. For providers without
-        bucket-notification support, the client must confirm completion via
-        `PATCH .../files/{fileId}` with `status: uploaded`.
+        Requires contributor role or above on this bucket. If a file with
+        this name already exists in the target folder, a new version of that
+        file is started; otherwise a new `File` is created in `uploading`
+        status. Returns the file `id`, the `version_id` being uploaded and a
+        presigned upload for the client to send the content directly to
+        storage. Multipart uploads, and every upload on storage providers
+        without bucket notifications, must then be confirmed with
+        `POST .../files/{fileId}/versions/{versionId}/confirm`.
       parameters:
         - $ref: '#/components/parameters/BucketIdParam'
       requestBody:
@@ -1141,20 +1150,27 @@ paths:
             schema: { $ref: '#/components/schemas/FileTransferBody' }
       responses:
         '201':
-          description: Presigned upload policy
+          description: Presigned upload
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/FileTransferResponse' }
+              schema: { $ref: '#/components/schemas/FileUploadResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403':
+          description: Insufficient bucket role, or the existing file has expired (`FORBIDDEN`, `FILE_EXPIRED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: Bucket or target folder not found (`BUCKET_NOT_FOUND`, `FOLDER_NOT_FOUND`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: A file with this name already exists in this location (`FILE_ALREADY_EXISTS`)
+          description: >
+            Another upload of this file is already in progress
+            (`FILE_UPLOAD_IN_PROGRESS`), or the existing file cannot receive
+            a new version in its current state (`INVALID_FILE_STATUS_TRANSITION`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1163,11 +1179,11 @@ paths:
     patch:
       tags: [Bucket Files]
       operationId: patchFile
-      summary: Transition a file's status (confirm upload, trash, or restore)
+      summary: Restore a trashed file
       description: >
-        Requires contributor role or above on this bucket. `status:
-        "uploaded"` confirms a pending upload, or restores the file if it
-        was trashed. `status: "deleted"` moves the file to trash.
+        Requires contributor role or above on this bucket. Only `status:
+        "uploaded"` is accepted, and it restores the file from trash. Upload
+        confirmation uses `POST .../files/{fileId}/versions/{versionId}/confirm`.
       parameters:
         - $ref: '#/components/parameters/BucketIdParam'
         - $ref: '#/components/parameters/FileIdParam'
@@ -1178,7 +1194,7 @@ paths:
             schema: { $ref: '#/components/schemas/FilePatchBody' }
       responses:
         '204':
-          description: File status transitioned
+          description: File restored
         '400':
           description: Invalid status value (`INVALID_STATUS`)
           content:
@@ -1191,16 +1207,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: >
-            File not found (`FILE_NOT_FOUND`), or, when confirming an
-            upload, the object is missing from storage (`FILE_NOT_IN_STORAGE`)
+          description: File not found (`FILE_NOT_FOUND`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: >
-            Invalid transition for the file's current state (`INVALID_FILE_STATUS_TRANSITION`,
-            `FILE_ALREADY_TRASHED`, `FILE_RESTORE_IN_PROGRESS`, `FILE_NAME_CONFLICT`)
+            File is not in trash (`FILE_NOT_IN_TRASH`), or a file with the
+            same name already exists at its original location (`FILE_NAME_CONFLICT`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1235,7 +1249,7 @@ paths:
       tags: [Bucket Files]
       operationId: downloadFile
       summary: Get a presigned download URL for a file
-      description: Requires viewer role or above on this bucket.
+      description: Requires viewer role or above on this bucket. Downloads the current version.
       parameters:
         - $ref: '#/components/parameters/BucketIdParam'
         - $ref: '#/components/parameters/FileIdParam'
@@ -1245,7 +1259,7 @@ paths:
           description: Presigned download URL
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/FileTransferResponse' }
+              schema: { $ref: '#/components/schemas/FileDownloadResponse' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
           description: File is trashed or has expired (`CANNOT_DOWNLOAD_TRASHED_FILE`, `FILE_EXPIRED`)
@@ -1254,6 +1268,278 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: File not found (`FILE_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ---------------------------------------------------------------------
+  # File Versions
+  # ---------------------------------------------------------------------
+  /api/v1/buckets/{bucketId}/files/{fileId}/versions:
+    get:
+      tags: [File Versions]
+      operationId: listFileVersions
+      summary: List the versions of a file
+      description: >
+        Requires viewer role or above on this bucket. Returns every uploaded
+        version of the file, newest first. Pending and deleted versions are
+        not listed.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+      responses:
+        '200':
+          description: File versions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageFileVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/v1/buckets/{bucketId}/files/{fileId}/versions/{versionId}:
+    delete:
+      tags: [File Versions]
+      operationId: deleteFileVersion
+      summary: Delete a file version or cancel a pending upload
+      description: >
+        Requires contributor role or above on this bucket. Permanently
+        deletes an uploaded version, or cancels a version that is still
+        being uploaded. The current version cannot be deleted. Version
+        numbers are never reused.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/VersionIdParam'
+      responses:
+        '204':
+          description: Version deleted or upload cancelled
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: File or version not found (`FILE_NOT_FOUND`, `FILE_VERSION_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: >
+            The version cannot be deleted in its current state
+            (`FILE_VERSION_NOT_DELETABLE`), or it is the current version
+            (`FILE_VERSION_IS_CURRENT`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/buckets/{bucketId}/files/{fileId}/versions/{versionId}/url:
+    get:
+      tags: [File Versions]
+      operationId: downloadFileVersion
+      summary: Get a presigned download URL for a file version
+      description: Requires viewer role or above on this bucket. Only uploaded versions can be downloaded.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/VersionIdParam'
+        - $ref: '#/components/parameters/DownloadContextParam'
+      responses:
+        '200':
+          description: Presigned download URL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FileDownloadResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: File is trashed or has expired (`CANNOT_DOWNLOAD_TRASHED_FILE`, `FILE_EXPIRED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: File or uploaded version not found (`FILE_NOT_FOUND`, `FILE_VERSION_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/buckets/{bucketId}/files/{fileId}/versions/{versionId}/confirm:
+    post:
+      tags: [File Versions]
+      operationId: confirmFileVersion
+      summary: Confirm that a version upload completed
+      description: >
+        Requires contributor role or above on this bucket. Completes a
+        pending upload and makes it the current version of the file.
+        Required for multipart uploads, and for every upload on storage
+        providers without bucket notifications. Confirming an upload that is
+        already complete has no effect.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/VersionIdParam'
+      responses:
+        '204':
+          description: Upload confirmed
+        '400':
+          description: Uploaded parts do not match the declared size (`MULTIPART_SIZE_MISMATCH`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Insufficient bucket role, or the file has expired (`FORBIDDEN`, `FILE_EXPIRED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: >
+            File or version not found, or the object is missing from storage
+            (`FILE_NOT_FOUND`, `FILE_VERSION_NOT_FOUND`, `FILE_NOT_IN_STORAGE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The version is not awaiting confirmation (`INVALID_FILE_STATUS_TRANSITION`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/buckets/{bucketId}/files/{fileId}/versions/{versionId}/restore:
+    post:
+      tags: [File Versions]
+      operationId: restoreFileVersion
+      summary: Make a previous version the current one
+      description: >
+        Requires contributor role or above on this bucket. The restored
+        version becomes the current content of the file. Other versions are
+        kept.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/VersionIdParam'
+      responses:
+        '204':
+          description: Version restored
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: File or version not found (`FILE_NOT_FOUND`, `FILE_VERSION_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The version is not uploaded or is already current (`FILE_VERSION_NOT_RESTORABLE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  # ---------------------------------------------------------------------
+  # File Comments
+  # ---------------------------------------------------------------------
+  /api/v1/buckets/{bucketId}/files/{fileId}/comments:
+    get:
+      tags: [File Comments]
+      operationId: listFileComments
+      summary: List the comments of a file
+      description: Requires viewer role or above on this bucket.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+      responses:
+        '200':
+          description: File comments
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PageFileComment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [File Comments]
+      operationId: createFileComment
+      summary: Comment on a file
+      description: >
+        Requires viewer role or above on this bucket. The comment records
+        the number of the file's current version.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FileCommentBody' }
+      responses:
+        '201':
+          description: Comment created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FileComment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Insufficient bucket role, or the file has expired (`FORBIDDEN`, `FILE_EXPIRED`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: File not found (`FILE_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The file has no uploaded version yet (`FILE_UPLOAD_IN_PROGRESS`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/buckets/{bucketId}/files/{fileId}/comments/{commentId}:
+    patch:
+      tags: [File Comments]
+      operationId: updateFileComment
+      summary: Edit a comment
+      description: Requires viewer role or above on this bucket. Only the author can edit a comment.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/CommentIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FileCommentBody' }
+      responses:
+        '204':
+          description: Comment updated
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Caller is not the author of the comment (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: File or comment not found (`FILE_NOT_FOUND`, `COMMENT_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [File Comments]
+      operationId: deleteFileComment
+      summary: Delete a comment
+      description: >
+        Requires viewer role or above on this bucket. The author, a bucket
+        owner or a platform admin can delete a comment.
+      parameters:
+        - $ref: '#/components/parameters/BucketIdParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/CommentIdParam'
+      responses:
+        '204':
+          description: Comment deleted
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: Caller is not the author, a bucket owner, or an admin (`FORBIDDEN`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: File or comment not found (`FILE_NOT_FOUND`, `COMMENT_NOT_FOUND`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1747,7 +2033,7 @@ paths:
           description: Presigned download URL
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/FileTransferResponse' }
+              schema: { $ref: '#/components/schemas/FileDownloadResponse' }
         '404':
           description: File not found or not part of this share (`FILE_NOT_FOUND`)
           content:
@@ -1785,36 +2071,81 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /api/v1/shares/{shareId}/files/{fileId}:
-    patch:
+  /api/v1/shares/{shareId}/files/{fileId}/versions/{versionId}/confirm:
+    post:
       tags: [Public Shares]
-      operationId: confirmShareUpload
-      summary: Confirm a shared upload completed
+      operationId: confirmShareFileVersion
+      summary: Confirm that a shared upload completed
       description: >
         Requires a valid `safebucket_share_token` cookie if the share is
-        password-protected. Required for storage providers without
-        bucket-notification support, analogous to the authenticated
-        file-confirm flow.
+        password-protected. Required for multipart uploads, and for every
+        upload on storage providers without bucket notifications, analogous
+        to the authenticated version confirm flow. Confirming an upload that
+        is already complete has no effect.
       security:
         - CookieShareAuth: []
       parameters:
         - $ref: '#/components/parameters/ShareIdPathParam'
         - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/VersionIdParam'
       responses:
         '204':
           description: Upload confirmed
+        '400':
+          description: Uploaded parts do not match the declared size (`MULTIPART_SIZE_MISMATCH`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '403':
-          description: File does not belong to this share (`SHARE_FILE_NOT_IN_SHARE`)
+          description: >
+            Uploads not allowed, file not part of this share, or file expired
+            (`SHARE_UPLOAD_NOT_ALLOWED`, `SHARE_FILE_NOT_IN_SHARE`, `FILE_EXPIRED`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: File not found (`FILE_NOT_FOUND`, `FILE_NOT_IN_STORAGE`)
+          description: >
+            File or version not found, or the object is missing from storage
+            (`FILE_NOT_FOUND`, `FILE_VERSION_NOT_FOUND`, `FILE_NOT_IN_STORAGE`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: File is not awaiting upload confirmation (`INVALID_FILE_STATUS_TRANSITION`)
+          description: The version is not awaiting confirmation (`INVALID_FILE_STATUS_TRANSITION`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/shares/{shareId}/files/{fileId}/versions/{versionId}:
+    delete:
+      tags: [Public Shares]
+      operationId: cancelShareFileVersion
+      summary: Cancel a shared upload
+      description: >
+        Requires a valid `safebucket_share_token` cookie if the share is
+        password-protected. Only pending uploads can be cancelled from a
+        share; uploaded versions cannot be deleted.
+      security:
+        - CookieShareAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ShareIdPathParam'
+        - $ref: '#/components/parameters/FileIdParam'
+        - $ref: '#/components/parameters/VersionIdParam'
+      responses:
+        '204':
+          description: Upload cancelled
+        '403':
+          description: Uploads not allowed, or file not part of this share (`SHARE_UPLOAD_NOT_ALLOWED`, `SHARE_FILE_NOT_IN_SHARE`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: File or version not found (`FILE_NOT_FOUND`, `FILE_VERSION_NOT_FOUND`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: The version is not a pending upload (`FILE_VERSION_NOT_DELETABLE`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1827,8 +2158,9 @@ paths:
       description: >
         Requires a valid `safebucket_share_token` cookie if the share is
         password-protected. Only allowed when the share has `allow_upload:
-        true`. Returns a presigned POST policy, mirroring the authenticated
-        upload flow.
+        true`. Uploading a file with the name of a file already in the share
+        starts a new version of it. Returns a presigned upload, mirroring the
+        authenticated upload flow.
       security:
         - CookieShareAuth: []
       parameters:
@@ -1840,17 +2172,20 @@ paths:
             schema: { $ref: '#/components/schemas/ShareUploadBody' }
       responses:
         '201':
-          description: Presigned upload policy
+          description: Presigned upload
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/FileTransferResponse' }
+              schema: { $ref: '#/components/schemas/FileUploadResponse' }
         '400':
           description: File exceeds the share's max upload size (`SHARE_UPLOAD_SIZE_EXCEEDED`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
-          description: Uploads not allowed, or max uploads reached (`SHARE_UPLOAD_NOT_ALLOWED`, `MAX_UPLOADS_REACHED`, `SHARE_MAX_UPLOADS_REACHED`)
+          description: >
+            Uploads not allowed, max uploads reached, or the existing file is
+            not part of this share (`SHARE_UPLOAD_NOT_ALLOWED`,
+            `MAX_UPLOADS_REACHED`, `SHARE_MAX_UPLOADS_REACHED`, `SHARE_FILE_NOT_IN_SHARE`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1860,7 +2195,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: A file with this name already exists in this location (`FILE_ALREADY_EXISTS`)
+          description: Another upload of this file is already in progress (`FILE_UPLOAD_IN_PROGRESS`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1946,6 +2281,18 @@ components:
       required: true
       schema: { type: string, format: uuid }
       description: File ID
+    VersionIdParam:
+      name: versionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      description: File version ID
+    CommentIdParam:
+      name: commentId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      description: File comment ID
     FolderIdParam:
       name: folderId
       in: path
@@ -2191,14 +2538,38 @@ components:
         updated_at: { type: string, format: date-time }
       required: [id, first_name, last_name, email, is_initialized, provider_type, provider_key, role, created_at, updated_at]
 
-    PageUser:
+    UserListItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        first_name: { type: string }
+        last_name: { type: string }
+        email: { type: string, format: email }
+        provider_type: { $ref: '#/components/schemas/ProviderType' }
+        provider_key: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        mfa_enabled: { type: boolean, description: Whether the user has at least one verified MFA device }
+      required: [id, first_name, last_name, email, provider_type, provider_key, role, created_at, updated_at, mfa_enabled]
+
+    PageUserListItem:
       type: object
       description: Not paginated - returns the full user list every time.
       properties:
         data:
           type: array
-          items: { $ref: '#/components/schemas/User' }
+          items: { $ref: '#/components/schemas/UserListItem' }
       required: [data]
+
+    UserInfo:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        first_name: { type: string }
+        last_name: { type: string }
+        email: { type: string, format: email }
+      required: [id, first_name, last_name, email]
 
     UserCreateBody:
       type: object
@@ -2305,6 +2676,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        description: { type: string, description: Empty string when no description is set }
         files:
           type: array
           items: { $ref: '#/components/schemas/File' }
@@ -2333,6 +2705,7 @@ components:
       type: object
       properties:
         name: { type: string, maxLength: 100 }
+        description: { type: string, maxLength: 1000, description: Optional. Left unchanged on update when omitted }
       required: [name]
 
 
@@ -2409,10 +2782,11 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         extension: { type: string }
-        status: { type: string, enum: [uploading, uploaded, deleted, restoring] }
+        status: { type: string, enum: [uploading, uploaded, deleting, deleted] }
         bucket_id: { type: string, format: uuid }
         folder_id: { type: string, format: uuid, nullable: true }
-        size: { type: integer, format: int64 }
+        size: { type: integer, format: int64, description: Size of the current version in bytes }
+        current_version_id: { type: string, format: uuid, description: Version served by downloads and shares. Omitted while the first upload is pending }
         deleted_by: { type: string, format: uuid, nullable: true }
         expires_at: { type: string, format: date-time, nullable: true }
         original_path: { type: string, description: Only populated when listing trashed files }
@@ -2430,23 +2804,78 @@ components:
         expires_at: { type: string, format: date-time, nullable: true, description: Must be in the future }
       required: [name, size]
 
-    FileTransferResponse:
+    FileUploadResponse:
       type: object
       properties:
-        id: { type: string, format: uuid }
-        url: { type: string, description: "Presigned S3-compatible URL (POST for uploads, GET for downloads)" }
+        id: { type: string, format: uuid, description: File ID }
+        version_id: { type: string, format: uuid, description: 'ID of the version being uploaded, used to confirm or cancel it' }
+        url: { type: string, description: Presigned S3-compatible upload URL }
         body:
           type: object
           additionalProperties: { type: string }
           nullable: true
-          description: Additional form fields required for the presigned POST upload (`null` for downloads)
+          description: Additional form fields required for a presigned POST upload
+      required: [id, version_id]
+
+    FileDownloadResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid, description: File ID }
+        url: { type: string, description: Presigned S3-compatible GET URL }
       required: [id, url]
 
     FilePatchBody:
       type: object
       properties:
-        status: { type: string, enum: [deleted, uploaded] }
+        status: { type: string, enum: [uploaded], description: Restores the file from trash }
       required: [status]
+
+    FileVersion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer, description: 'Version number. Never reused, even after deletions' }
+        size: { type: integer, format: int64, description: Bytes }
+        status: { type: string, enum: [uploading, uploaded, deleting, deleted] }
+        uploaded_by: { $ref: '#/components/schemas/UserInfo' }
+        is_current: { type: boolean }
+        created_at: { type: string, format: date-time }
+      required: [id, version, size, status, is_current, created_at]
+
+    PageFileVersion:
+      type: object
+      description: Not paginated - returns every uploaded version of the file, newest first.
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/FileVersion' }
+      required: [data]
+
+    FileCommentBody:
+      type: object
+      properties:
+        body: { type: string, maxLength: 2000 }
+      required: [body]
+
+    FileComment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        user: { $ref: '#/components/schemas/UserInfo' }
+        body: { type: string }
+        version: { type: integer, description: Number of the file version that was current when the comment was posted }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+      required: [id, body, version, created_at, updated_at]
+
+    PageFileComment:
+      type: object
+      description: Not paginated - returns every comment of the file.
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/FileComment' }
+      required: [data]
 
     # -- Bucket Folders ----------------------------------------------------
     Folder:
@@ -2613,7 +3042,7 @@ components:
         total_buckets: { type: integer, format: int64 }
         total_files: { type: integer, format: int64 }
         total_folders: { type: integer, format: int64 }
-        total_storage: { type: integer, format: int64, description: Bytes }
+        total_storage: { type: integer, format: int64, description: 'Bytes, summed across all uploaded file versions' }
         shared_files_per_hour:
           type: array
           items: { $ref: '#/components/schemas/TimeSeriesPoint' }
@@ -2626,17 +3055,10 @@ components:
         name: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
-        creator:
-          type: object
-          properties:
-            id: { type: string, format: uuid }
-            first_name: { type: string }
-            last_name: { type: string }
-            email: { type: string, format: email }
-          required: [id, first_name, last_name, email]
+        creator: { $ref: '#/components/schemas/UserInfo' }
         member_count: { type: integer, format: int64 }
         file_count: { type: integer, format: int64 }
-        size: { type: integer, format: int64, description: Bytes }
+        size: { type: integer, format: int64, description: 'Bytes, summed across all uploaded file versions' }
       required: [id, name, created_at, updated_at, creator, member_count, file_count, size]
 
     PageAdminBucketListItem:

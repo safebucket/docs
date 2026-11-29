@@ -100,7 +100,7 @@ events:
    Skipping this step surfaces as a `QueueNotFound` error once Safebucket starts.
 
 2. **Create an Event Grid subscription** on the storage account, filtered to blob
-   create and delete events, delivering to that queue:
+   create events, delivering to that queue:
 
    ```bash
    az eventgrid event-subscription create \
@@ -108,5 +108,5 @@ events:
      --source-resource-id "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/yourstorageaccount" \
      --endpoint-type storagequeue \
      --endpoint "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Storage/storageAccounts/yourstorageaccount/queueServices/default/queues/safebucket-bucket-events" \
-     --included-event-types Microsoft.Storage.BlobCreated Microsoft.Storage.BlobDeleted
+     --included-event-types Microsoft.Storage.BlobCreated
    ```
